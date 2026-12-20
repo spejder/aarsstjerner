@@ -5,6 +5,12 @@ permissions:
 on: pull_request
 
 jobs:
+  actionlint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: reviewdog/action-actionlint@v1
+
   yamllint:
     name: Yamllint
     runs-on: ubuntu-24.04
