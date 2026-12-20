@@ -15,6 +15,8 @@ jobs:
   # The tag is bumped on Linux because anothrNick/github-tag-action is a Docker
   # container action and Docker actions only run on Linux runners.
   tag:
+    # workflow_run fires on every completed run, also a failed one.
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     outputs:
       new_tag: ${{ steps.version.outputs.new_tag }}
