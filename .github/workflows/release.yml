@@ -11,6 +11,11 @@ on:
 permissions:
   contents: write
 
+# One release at a time, so the next run sees the tag of the one before.
+concurrency:
+  group: release
+  queue: max
+
 jobs:
   # The tag is bumped on Linux because anothrNick/github-tag-action is a Docker
   # container action and Docker actions only run on Linux runners.
@@ -26,7 +31,19 @@ jobs:
           # Release the commit that the build tested, not the branch tip.
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: '0'
+      - name: Look for a newer release
+        id: newer
+        # The tests of a newer commit can finish first, and a person can run
+        # old tests again. The older commit must not become the latest version.
+        # A tag on the commit itself is fine, because a failed release leaves one.
+        run: |
+          tags=$(git tag --list 'v*' --contains HEAD | grep -vxF -f <(git tag --points-at HEAD) || true)
+          if [ -n "$tags" ]; then
+            echo "::notice::Skipping the release, because a newer version has this commit."
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Bump version and push tag
+        if: steps.newer.outputs.found != 'true'
         uses: anothrNick/github-tag-action@1.75.0
         id: version
         env:
@@ -41,6 +58,7 @@ jobs:
   # everything in one GoReleaser invocation (changelog, checksums, one release).
   release:
     needs: tag
+    # The tag is empty when the tag job skips the release.
     if: needs.tag.outputs.new_tag != ''
     runs-on: macos-15
     steps:
@@ -48,6 +66,16 @@ jobs:
         with:
           fetch-depth: '0'
           ref: ${{ needs.tag.outputs.new_tag }}
+      - name: Look for a newer release
+        id: newer
+        # Look again, because a person can run only this job again, and then
+        # the output of the tag job is old.
+        run: |
+          tags=$(git tag --list 'v*' --contains HEAD | grep -vxF -f <(git tag --points-at HEAD) || true)
+          if [ -n "$tags" ]; then
+            echo "::notice::Skipping the release, because a newer version has this commit."
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Go
         uses: actions/setup-go@v7.1.0
         with:
@@ -56,6 +84,7 @@ jobs:
       - name: Set up Zig
         uses: ./.github/actions/setup-zig
       - name: Run GoReleaser
+        if: steps.newer.outputs.found != 'true'
         uses: goreleaser/goreleaser-action@v7
         with:
           args: release --clean
